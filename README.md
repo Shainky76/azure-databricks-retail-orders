@@ -14,17 +14,16 @@ flowchart TD
     ADLS --> BRZ["Bronze · Auto Loader + Checkpoint"]
     BRZ --> SLV["Silver · Validate, Transform & Delta MERGE"]
     SLV --> GLD["Gold · Delivered Order KPIs"]
-    INC -.-> BRZ
-    INC -.-> SLV
-    MONTH -.-> BRZ
-    MONTH -.-> SLV
-    MONTH -.-> GLD
+    INC -. "Starts ingestion" .-> BRZ
+    MONTH -. "Starts ingestion" .-> BRZ
 ```
 
 | Databricks job | Schedule | Task sequence |
 | --- | --- | --- |
 | Incremental Ingestion Job | Every two days | Bronze → Silver |
 | Monthly KPI Refresh Job | 28th of each month at 09:00 IST | Bronze → Silver → Gold |
+
+Solid arrows show data flow. The schedule table shows the order in which each job runs its tasks.
 
 Auto Loader tracks processed files in a persistent checkpoint. Silver validates orders, calculates order amounts, and inserts new order IDs. Gold publishes the minimum, maximum, and total order amounts for delivered orders.
 
