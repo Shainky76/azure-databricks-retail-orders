@@ -1,11 +1,11 @@
 # Databricks notebook source
 # MAGIC %sql
-# MAGIC CREATE SCHEMA IF NOT EXISTS walmart_catalog.walmart_silver
+# MAGIC CREATE SCHEMA IF NOT EXISTS retail_catalog.retail_silver
 
 # COMMAND ----------
 
 
-df_bronze=spark.table('walmart_catalog.walmart_bronze.orders_bronze')#for silver layer source will be bronze delta table not original csv
+df_bronze=spark.table('retail_catalog.retail_bronze.orders_bronze')#for silver layer source will be bronze delta table not original csv
 
 df_bronze.printSchema()
 
@@ -64,7 +64,7 @@ print("After:", df_silver_cal.count())
 product_keys = ["product_id", "product_name", "product_category"]
 
 product_lookup = (
-    spark.table("walmart_catalog.walmart_bronze.orders_bronze")
+    spark.table("retail_catalog.retail_bronze.orders_bronze")
     .select(*product_keys)
     .distinct()
 )
@@ -82,13 +82,13 @@ df_silver_joined.createOrReplaceTempView("silver_source")
 # df_silver_joined.write\
 #     .format('delta')\
 #     .mode('overwrite')\
-#     .saveAsTable('walmart_catalog.walmart_silver.orders_silver')
+#     .saveAsTable('retail_catalog.retail_silver.orders_silver')
 
 
 # COMMAND ----------
 
 # MAGIC %sql
-# MAGIC Merge into walmart_catalog.walmart_silver.orders_silver AS target
+# MAGIC Merge into retail_catalog.retail_silver.orders_silver AS target
 # MAGIC USING silver_source AS source
 # MAGIC ON target.order_id=source.order_id
 # MAGIC WHEN NOT MATCHED THEN INSERT *
@@ -101,7 +101,7 @@ df_silver_joined.createOrReplaceTempView("silver_source")
 # MAGIC     COUNT(order_amount) AS orders_with_amount,
 # MAGIC     SUM(CASE WHEN order_amount <= 0 THEN 1 ELSE 0 END) AS invalid_amounts,
 # MAGIC     SUM(CASE WHEN order_date IS NULL THEN 1 ELSE 0 END) AS invalid_dates
-# MAGIC FROM walmart_catalog.walmart_silver.orders_silver;
+# MAGIC FROM retail_catalog.retail_silver.orders_silver;
 
 # COMMAND ----------
 
@@ -110,7 +110,7 @@ df_silver_joined.createOrReplaceTempView("silver_source")
 # MAGIC     order_status,
 # MAGIC     COUNT(*) AS total_orders,
 # MAGIC     ROUND(SUM(order_amount), 2) AS total_order_value
-# MAGIC FROM walmart_catalog.walmart_silver.orders_silver
+# MAGIC FROM retail_catalog.retail_silver.orders_silver
 # MAGIC GROUP BY order_status
 # MAGIC ORDER BY total_orders DESC;
 
@@ -118,7 +118,7 @@ df_silver_joined.createOrReplaceTempView("silver_source")
 
 # MAGIC %sql
 # MAGIC WITH n1 as(
-# MAGIC     SELECT DISTINCT product_id,product_category,product_name FROM walmart_catalog.walmart_bronze.orders_bronze
+# MAGIC     SELECT DISTINCT product_id,product_category,product_name FROM retail_catalog.retail_bronze.orders_bronze
 # MAGIC )
 # MAGIC SELECT product_id,count(*)
 # MAGIC from n1
@@ -130,7 +130,7 @@ df_silver_joined.createOrReplaceTempView("silver_source")
 
 # MAGIC %sql
 # MAGIC SELECT DISTINCT product_id, product_name, product_category
-# MAGIC FROM walmart_catalog.walmart_bronze.orders_bronze
+# MAGIC FROM retail_catalog.retail_bronze.orders_bronze
 # MAGIC WHERE product_id = 'P445';
 
 # COMMAND ----------
@@ -138,12 +138,12 @@ df_silver_joined.createOrReplaceTempView("silver_source")
 # MAGIC %sql
 # MAGIC WITH product_lookup AS (
 # MAGIC     SELECT DISTINCT product_id, product_name, product_category
-# MAGIC     FROM walmart_catalog.walmart_bronze.orders_bronze
+# MAGIC     FROM retail_catalog.retail_bronze.orders_bronze
 # MAGIC )
 # MAGIC SELECT COUNT(*) AS total_orders,
 # MAGIC     COUNT(p.product_id) AS matched_orders,
 # MAGIC     COUNT(*) - COUNT(p.product_id) AS unmatched_orders
-# MAGIC FROM walmart_catalog.walmart_silver.orders_silver AS o
+# MAGIC FROM retail_catalog.retail_silver.orders_silver AS o
 # MAGIC LEFT JOIN product_lookup AS p
 # MAGIC     ON  o.product_id = p.product_id
 # MAGIC     AND o.product_name = p.product_name
