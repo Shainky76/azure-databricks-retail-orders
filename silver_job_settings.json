@@ -8,7 +8,7 @@
     "max_retries": 1,
     "min_retry_interval_millis": 60000,
     "notebook_task": {
-      "notebook_path": "/Workspace/<project-folder>/02_Silver_Incremental_Upsert",
+      "notebook_path": "/Workspace/<project-folder>/02_Silver_Transformation",
       "base_parameters": {
         "silver_checkpoint": "<persistent-silver-checkpoint-path>",
         "fail_after_merge": "false"
