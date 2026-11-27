@@ -1,150 +1,85 @@
 # Databricks notebook source
-# MAGIC %sql
-# MAGIC CREATE SCHEMA IF NOT EXISTS retail_catalog.retail_silver
+from delta.tables import DeltaTable
+from pyspark.sql import Window
+from pyspark.sql import functions as F
+
+dbutils.widgets.text("silver_checkpoint", "")
+dbutils.widgets.dropdown("fail_after_merge", "false", ["false", "true"])
+
+checkpoint = dbutils.widgets.get("silver_checkpoint").strip().rstrip("/")
+if not checkpoint:
+    raise ValueError("Set silver_checkpoint to a dedicated persistent storage path.")
+
+bronze_table = "retail_catalog.retail_bronze.orders_bronze"
+silver_table = "retail_catalog.retail_silver.orders_silver"
+fail_after_merge = dbutils.widgets.get("fail_after_merge") == "true"
+
+spark.sql(f"ALTER TABLE {bronze_table} SET TBLPROPERTIES (delta.enableChangeDataFeed = true)")
+spark.sql("CREATE SCHEMA IF NOT EXISTS retail_catalog.retail_silver")
+
+# Derive the schema from Bronze without copying rows or replacing an existing Silver table.
+spark.sql(f"""
+    CREATE TABLE IF NOT EXISTS {silver_table}
+    USING DELTA AS
+    SELECT *, ROUND(quantity * price_per_unit, 2) AS order_amount
+    FROM {bronze_table}
+    WHERE FALSE
+""")
 
 # COMMAND ----------
 
+def upsert_orders(batch, batch_id):
+    valid = (
+        batch.filter(F.col("order_id").isNotNull())
+        .filter(F.col("quantity") > 0)
+        .filter(F.col("price_per_unit") > 0)
+        .withColumn("order_date", F.to_date("order_date"))
+        .filter(F.col("order_date").isNotNull())
+        .withColumn("order_amount", F.round(F.col("quantity") * F.col("price_per_unit"), 2))
+        .drop("_change_type", "_commit_timestamp")
+        .distinct()
+    )
+    by_order = Window.partitionBy("order_id").orderBy(F.col("_commit_version").desc())
+    latest = (
+        valid.withColumn("_version_rank", F.dense_rank().over(by_order))
+        .filter(F.col("_version_rank") == 1)
+        .drop("_version_rank", "_commit_version")
+    )
 
-df_bronze=spark.table('retail_catalog.retail_bronze.orders_bronze')#for silver layer source will be bronze delta table not original csv
+    # A commit version establishes arrival order. Conflicting rows in the same
+    # version need an upstream sequence before a safe winner can be chosen.
+    if latest.groupBy("order_id").count().filter("count > 1").take(1):
+        raise ValueError(f"Conflicting order rows at the latest version in batch {batch_id}.")
 
-df_bronze.printSchema()
+    target = DeltaTable.forName(batch.sparkSession, silver_table)
+    comparison = " OR ".join(
+        f"NOT (target.`{column}` <=> source.`{column}`)"
+        for column in latest.columns
+        if column != "order_id"
+    )
+    (
+        target.alias("target")
+        .merge(latest.alias("source"), "target.order_id = source.order_id")
+        .whenMatchedUpdateAll(condition=comparison)
+        .whenNotMatchedInsertAll()
+        .execute()
+    )
 
-# COMMAND ----------
+    # Test-only fault after the Delta commit and before the stream can checkpoint.
+    if fail_after_merge:
+        raise RuntimeError(f"Recovery drill: failed after committing batch {batch_id}.")
 
-# MAGIC %md
-# MAGIC Every order total value calculation
 
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC
-# MAGIC **order_amount=quantity * price_per_unit**
-
-# COMMAND ----------
-
-from pyspark.sql.functions import *
-
-# COMMAND ----------
-
-df_silver=df_bronze.withColumn(
-    'order_amount',
-    round(col('quantity')* col('price_per_unit'),2)
+changes = (
+    spark.readStream.option("readChangeFeed", "true")
+    .table(bronze_table)
+    .filter(F.col("_change_type").isin("insert", "update_postimage"))
 )
 
-df_silver_cal=df_silver.select("order_date",'order_id','price_per_unit','quantity','order_amount','product_category','product_id',)
-
-df_silver_cal.show(10)
-
-
-# COMMAND ----------
-
-df_silver_cal = (
-    df_silver
-    .withColumn("order_date", to_date(col("order_date")))
-    .filter(col("order_id").isNotNull())
-    .filter(col("quantity") > 0)
-    .filter(col("price_per_unit") > 0)
+query = (
+    changes.writeStream.foreachBatch(upsert_orders)
+    .option("checkpointLocation", checkpoint)
+    .trigger(availableNow=True)
+    .start()
 )
-
-df_silver_cal.printSchema()
-print("Valid Records:", df_silver_cal.count())
-
-# COMMAND ----------
-
-# DBTITLE 1,Check duplicates
-# Check duplicates
-print("Before:", df_silver_cal.count())
-
-df_silver_cal = df_silver_cal.dropDuplicates(["order_id"])
-
-print("After:", df_silver_cal.count())
-
-# COMMAND ----------
-
-product_keys = ["product_id", "product_name", "product_category"]
-
-product_lookup = (
-    spark.table("retail_catalog.retail_bronze.orders_bronze")
-    .select(*product_keys)
-    .distinct()
-)
-
-df_silver_joined = df_silver_cal.join(product_lookup, product_keys, "left")
-
-print(df_silver_joined.count())
-
-# COMMAND ----------
-
-df_silver_joined.createOrReplaceTempView("silver_source")
-
-# COMMAND ----------
-
-# df_silver_joined.write\
-#     .format('delta')\
-#     .mode('overwrite')\
-#     .saveAsTable('retail_catalog.retail_silver.orders_silver')
-
-
-# COMMAND ----------
-
-# MAGIC %sql
-# MAGIC Merge into retail_catalog.retail_silver.orders_silver AS target
-# MAGIC USING silver_source AS source
-# MAGIC ON target.order_id=source.order_id
-# MAGIC WHEN NOT MATCHED THEN INSERT *
-
-# COMMAND ----------
-
-# MAGIC %sql
-# MAGIC SELECT
-# MAGIC     COUNT(*) AS total_orders,
-# MAGIC     COUNT(order_amount) AS orders_with_amount,
-# MAGIC     SUM(CASE WHEN order_amount <= 0 THEN 1 ELSE 0 END) AS invalid_amounts,
-# MAGIC     SUM(CASE WHEN order_date IS NULL THEN 1 ELSE 0 END) AS invalid_dates
-# MAGIC FROM retail_catalog.retail_silver.orders_silver;
-
-# COMMAND ----------
-
-# MAGIC %sql
-# MAGIC SELECT
-# MAGIC     order_status,
-# MAGIC     COUNT(*) AS total_orders,
-# MAGIC     ROUND(SUM(order_amount), 2) AS total_order_value
-# MAGIC FROM retail_catalog.retail_silver.orders_silver
-# MAGIC GROUP BY order_status
-# MAGIC ORDER BY total_orders DESC;
-
-# COMMAND ----------
-
-# MAGIC %sql
-# MAGIC WITH n1 as(
-# MAGIC     SELECT DISTINCT product_id,product_category,product_name FROM retail_catalog.retail_bronze.orders_bronze
-# MAGIC )
-# MAGIC SELECT product_id,count(*)
-# MAGIC from n1
-# MAGIC group by product_id
-# MAGIC having count(*) > 1
-# MAGIC
-
-# COMMAND ----------
-
-# MAGIC %sql
-# MAGIC SELECT DISTINCT product_id, product_name, product_category
-# MAGIC FROM retail_catalog.retail_bronze.orders_bronze
-# MAGIC WHERE product_id = 'P445';
-
-# COMMAND ----------
-
-# MAGIC %sql
-# MAGIC WITH product_lookup AS (
-# MAGIC     SELECT DISTINCT product_id, product_name, product_category
-# MAGIC     FROM retail_catalog.retail_bronze.orders_bronze
-# MAGIC )
-# MAGIC SELECT COUNT(*) AS total_orders,
-# MAGIC     COUNT(p.product_id) AS matched_orders,
-# MAGIC     COUNT(*) - COUNT(p.product_id) AS unmatched_orders
-# MAGIC FROM retail_catalog.retail_silver.orders_silver AS o
-# MAGIC LEFT JOIN product_lookup AS p
-# MAGIC     ON  o.product_id = p.product_id
-# MAGIC     AND o.product_name = p.product_name
-# MAGIC     AND o.product_category = p.product_category;
+query.awaitTermination()
