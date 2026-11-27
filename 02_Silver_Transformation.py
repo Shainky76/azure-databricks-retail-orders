@@ -1,80 +1,62 @@
 # Databricks notebook source
 from pyspark.sql import Window
-from pyspark.sql import functions as F
+from pyspark.sql.functions import col, row_number, round, to_date
 
+# This path must be a persistent ADLS location, not a temporary folder.
 dbutils.widgets.text("silver_checkpoint", "")
-dbutils.widgets.dropdown("fail_after_merge", "false", ["false", "true"])
+checkpoint_path = dbutils.widgets.get("silver_checkpoint")
 
-checkpoint = dbutils.widgets.get("silver_checkpoint").strip().rstrip("/")
-if not checkpoint:
-    raise ValueError("Set silver_checkpoint to a dedicated persistent storage path.")
+if checkpoint_path == "":
+    raise ValueError("Enter the Silver checkpoint path in the job parameter.")
 
-bronze_table = "retail_catalog.retail_bronze.orders_bronze"
-silver_table = "retail_catalog.retail_silver.orders_silver"
-fail_after_merge = dbutils.widgets.get("fail_after_merge") == "true"
-
-spark.sql(f"ALTER TABLE {bronze_table} SET TBLPROPERTIES (delta.enableChangeDataFeed = true)")
-spark.sql("CREATE SCHEMA IF NOT EXISTS retail_catalog.retail_silver")
-
-# Derive the schema from Bronze without copying rows or replacing an existing Silver table.
-spark.sql(f"""
-    CREATE TABLE IF NOT EXISTS {silver_table}
-    USING DELTA AS
-    SELECT *, ROUND(quantity * price_per_unit, 2) AS order_amount
-    FROM {bronze_table}
-    WHERE FALSE
+spark.sql("""
+ALTER TABLE retail_catalog.retail_bronze.orders_bronze
+SET TBLPROPERTIES (delta.enableChangeDataFeed = true)
 """)
 
 # COMMAND ----------
 
-def upsert_orders(batch, batch_id):
-    valid = (
-        batch.filter(F.col("order_id").isNotNull())
-        .filter(F.col("quantity") > 0)
-        .filter(F.col("price_per_unit") > 0)
-        .withColumn("order_date", F.to_date("order_date"))
-        .filter(F.col("order_date").isNotNull())
-        .withColumn("order_amount", F.round(F.col("quantity") * F.col("price_per_unit"), 2))
-        .drop("_change_type", "_commit_timestamp")
-        .distinct()
-    )
-    by_order = Window.partitionBy("order_id").orderBy(F.col("_commit_version").desc())
-    latest = (
-        valid.withColumn("_version_rank", F.dense_rank().over(by_order))
-        .filter(F.col("_version_rank") == 1)
-        .drop("_version_rank", "_commit_version")
+# Spark calls this function once for each batch of new Bronze changes.
+def merge_silver(batch_df, batch_id):
+    order_window = Window.partitionBy("order_id").orderBy(col("_commit_version").desc())
+
+    silver_batch = (
+        batch_df
+        .filter(col("order_id").isNotNull())
+        .filter(col("quantity") > 0)
+        .filter(col("price_per_unit") > 0)
+        .withColumn("order_date", to_date(col("order_date")))
+        .filter(col("order_date").isNotNull())
+        .withColumn("order_amount", round(col("quantity") * col("price_per_unit"), 2))
+        .withColumn("row_number", row_number().over(order_window))
+        .filter(col("row_number") == 1)
+        .drop("row_number", "_change_type", "_commit_timestamp", "_commit_version")
     )
 
-    # A commit version establishes arrival order. Conflicting rows in the same
-    # version need an upstream sequence before a safe winner can be chosen.
-    if latest.groupBy("order_id").count().filter("count > 1").take(1):
-        raise ValueError(f"Conflicting order rows at the latest version in batch {batch_id}.")
+    silver_batch.createOrReplaceTempView("silver_source")
 
-    # The temporary view contains one cleaned row per order in this batch.
-    latest.createOrReplaceTempView("silver_source")
-    batch.sparkSession.sql(f"""
-        MERGE INTO {silver_table} AS target
-        USING silver_source AS source
-        ON target.order_id = source.order_id
-        WHEN MATCHED THEN UPDATE SET *
-        WHEN NOT MATCHED THEN INSERT *
+    spark.sql("""
+    MERGE INTO retail_catalog.retail_silver.orders_silver AS target
+    USING silver_source AS source
+    ON target.order_id = source.order_id
+    WHEN MATCHED THEN UPDATE SET *
+    WHEN NOT MATCHED THEN INSERT *
     """)
 
-    # Test-only fault after the Delta commit and before the stream can checkpoint.
-    if fail_after_merge:
-        raise RuntimeError(f"Recovery drill: failed after committing batch {batch_id}.")
-
-
-changes = (
-    spark.readStream.option("readChangeFeed", "true")
-    .table(bronze_table)
-    .filter(F.col("_change_type").isin("insert", "update_postimage"))
+# Read only new inserts and updated rows from Bronze.
+bronze_changes = (
+    spark.readStream
+    .option("readChangeFeed", "true")
+    .table("retail_catalog.retail_bronze.orders_bronze")
+    .filter(col("_change_type").isin("insert", "update_postimage"))
 )
 
-query = (
-    changes.writeStream.foreachBatch(upsert_orders)
-    .option("checkpointLocation", checkpoint)
+silver_query = (
+    bronze_changes.writeStream
+    .foreachBatch(merge_silver)
+    .option("checkpointLocation", checkpoint_path)
     .trigger(availableNow=True)
     .start()
 )
-query.awaitTermination()
+
+silver_query.awaitTermination()
