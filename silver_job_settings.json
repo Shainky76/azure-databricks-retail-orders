@@ -10,8 +10,7 @@
     "notebook_task": {
       "notebook_path": "/Workspace/<project-folder>/02_Silver_Transformation",
       "base_parameters": {
-        "silver_checkpoint": "<persistent-silver-checkpoint-path>",
-        "fail_after_merge": "false"
+        "silver_checkpoint": "<persistent-silver-checkpoint-path>"
       }
     }
   }
