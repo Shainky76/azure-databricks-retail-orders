@@ -1,8 +1,9 @@
--- Run after the Silver notebook creates silver_source in this Spark session.
--- The target Silver Delta table must already exist.
+-- Reference MERGE for a prepared change batch with one row per order ID.
+-- The scheduled Silver notebook performs this upsert internally.
 MERGE INTO retail_catalog.retail_silver.orders_silver AS target
 USING silver_source AS source
 ON target.order_id = source.order_id
+WHEN MATCHED THEN UPDATE SET *
 WHEN NOT MATCHED THEN INSERT *;
 
 -- Validate the persisted Silver table.
