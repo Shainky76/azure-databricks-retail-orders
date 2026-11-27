@@ -1,6 +1,6 @@
 # Incremental Silver and failure recovery
 
-Use `02_Silver_Incremental_Upsert.py` in place of the baseline Silver notebook in both workflows. Bronze continues to ingest CSVs and Gold continues to aggregate delivered orders. The upgraded Silver notebook enables Delta Change Data Feed on Bronze. Its first run with a fresh checkpoint bootstraps from a Bronze snapshot. Later runs resume from the checkpoint and consume new change records.
+Use `02_Silver_Transformation.py` as the Silver task in both workflows. Bronze continues to ingest CSVs and Gold continues to aggregate delivered orders. The upgraded Silver notebook enables Delta Change Data Feed on Bronze. Its first run with a fresh checkpoint bootstraps from a Bronze snapshot. Later runs resume from the checkpoint and consume new change records.
 
 ## Deploy
 
