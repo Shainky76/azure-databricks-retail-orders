@@ -1,0 +1,32 @@
+{
+  "name": "Walmart alternate_day",
+  "max_concurrent_runs": 1,
+  "tasks": [
+    {
+      "task_key": "bronze",
+      "notebook_task": {
+        "notebook_path": "/Workspace/<project-folder>/01_Walmart_Bronze_Ingestion",
+        "source": "WORKSPACE"
+      }
+    },
+    {
+      "task_key": "silver",
+      "notebook_task": {
+        "notebook_path": "/Workspace/<project-folder>/02_Walmart_Silver_transformation",
+        "source": "WORKSPACE"
+      },
+      "depends_on": [
+        {
+          "task_key": "bronze"
+        }
+      ]
+    }
+  ],
+  "trigger": {
+    "pause_status": "PAUSED",
+    "periodic": {
+      "interval": 2,
+      "unit": "DAYS"
+    }
+  }
+}

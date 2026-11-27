@@ -1,0 +1,42 @@
+{
+  "name": "Walmart monthly_28th",
+  "max_concurrent_runs": 1,
+  "tasks": [
+    {
+      "task_key": "bronze",
+      "notebook_task": {
+        "notebook_path": "/Workspace/<project-folder>/01_Walmart_Bronze_Ingestion",
+        "source": "WORKSPACE"
+      }
+    },
+    {
+      "task_key": "silver",
+      "notebook_task": {
+        "notebook_path": "/Workspace/<project-folder>/02_Walmart_Silver_transformation",
+        "source": "WORKSPACE"
+      },
+      "depends_on": [
+        {
+          "task_key": "bronze"
+        }
+      ]
+    },
+    {
+      "task_key": "gold",
+      "notebook_task": {
+        "notebook_path": "/Workspace/<project-folder>/03_Walmart_Gold_Transformation",
+        "source": "WORKSPACE"
+      },
+      "depends_on": [
+        {
+          "task_key": "silver"
+        }
+      ]
+    }
+  ],
+  "schedule": {
+    "pause_status": "PAUSED",
+    "quartz_cron_expression": "0 0 9 28 * ?",
+    "timezone_id": "Asia/Kolkata"
+  }
+}
