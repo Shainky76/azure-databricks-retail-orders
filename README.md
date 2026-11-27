@@ -50,3 +50,7 @@ Auto Loader tracks processed files in a persistent checkpoint. Silver validates 
 - [Gold KPI calculation and verification](gold_kpis.sql)
 
 See [SETUP.md](SETUP.md) to reproduce the project.
+
+## Incremental Silver upgrade
+
+The [incremental upsert notebook](02_Silver_Incremental_Upsert.py) supports order status updates and processes Bronze changes using Delta Change Data Feed. The [upgrade guide](PRODUCTION_UPGRADE.md) includes deployment steps, a failure recovery drill, and alert configuration. The upgraded workflow awaits a Databricks validation run.
