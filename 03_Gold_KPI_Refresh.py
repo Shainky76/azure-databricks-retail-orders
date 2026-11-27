@@ -1,6 +1,6 @@
 # Databricks notebook source
 # MAGIC %sql
-# MAGIC CREATE SCHEMA IF NOT EXISTS walmart_catalog.walmart_gold
+# MAGIC CREATE SCHEMA IF NOT EXISTS retail_catalog.retail_gold
 
 # COMMAND ----------
 
@@ -8,7 +8,7 @@ from pyspark.sql.functions import *
 
 # COMMAND ----------
 
-df_gold=spark.table('walmart_catalog.walmart_silver.orders_silver')
+df_gold=spark.table('retail_catalog.retail_silver.orders_silver')
 
 df_gold.printSchema()
 
@@ -47,12 +47,12 @@ df_kpis.show()
 
 df_kpis.write.format('delta')\
              .mode('overwrite')\
-             .saveAsTable("walmart_catalog.walmart_gold.orders_gold")
+             .saveAsTable("retail_catalog.retail_gold.orders_gold")
 
 
 # COMMAND ----------
 
 # MAGIC %sql
-# MAGIC select * from walmart_catalog.walmart_gold.orders_gold
+# MAGIC select * from retail_catalog.retail_gold.orders_gold
 
 # COMMAND ----------
