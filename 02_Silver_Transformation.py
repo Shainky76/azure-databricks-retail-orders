@@ -1,5 +1,4 @@
 # Databricks notebook source
-from delta.tables import DeltaTable
 from pyspark.sql import Window
 from pyspark.sql import functions as F
 
@@ -51,19 +50,15 @@ def upsert_orders(batch, batch_id):
     if latest.groupBy("order_id").count().filter("count > 1").take(1):
         raise ValueError(f"Conflicting order rows at the latest version in batch {batch_id}.")
 
-    target = DeltaTable.forName(batch.sparkSession, silver_table)
-    comparison = " OR ".join(
-        f"NOT (target.`{column}` <=> source.`{column}`)"
-        for column in latest.columns
-        if column != "order_id"
-    )
-    (
-        target.alias("target")
-        .merge(latest.alias("source"), "target.order_id = source.order_id")
-        .whenMatchedUpdateAll(condition=comparison)
-        .whenNotMatchedInsertAll()
-        .execute()
-    )
+    # The temporary view contains one cleaned row per order in this batch.
+    latest.createOrReplaceTempView("silver_source")
+    batch.sparkSession.sql(f"""
+        MERGE INTO {silver_table} AS target
+        USING silver_source AS source
+        ON target.order_id = source.order_id
+        WHEN MATCHED THEN UPDATE SET *
+        WHEN NOT MATCHED THEN INSERT *
+    """)
 
     # Test-only fault after the Delta commit and before the stream can checkpoint.
     if fail_after_merge:
