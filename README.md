@@ -6,11 +6,28 @@ Incremental retail order processing with ADLS Gen2, Auto Loader, PySpark, Delta 
 
 ```mermaid
 flowchart TD
-    ADLS["ADLS Gen2 · Order CSV files"] --> BRZ["Bronze · Raw Delta table<br/>Auto Loader + checkpoint"]
-    BRZ --> SLV["Silver · Validated orders<br/>Transform + Delta MERGE"]
-    SLV --> GLD["Gold · Delivered order KPIs<br/>Min, max, total"]
-    ALT["Alternate-day workflow"] -. "Refreshes Silver" .-> SLV
-    MASTER["Monthly master workflow"] -. "Refreshes KPIs" .-> GLD
+    MASTER("Monthly Master Workflow")
+    ADLS("ADLS Gen2<br/>Order CSV files")
+    BRZ("Bronze<br/>Auto Loader + checkpoint")
+    SLV("Silver<br/>Validation + Delta MERGE")
+    GLD("Gold<br/>Delivered-order KPIs")
+    ALT("Alternate-Day Workflow")
+
+    MASTER ~~~ ADLS
+    ADLS --> BRZ --> SLV --> GLD
+    MASTER -. "Refreshes Gold KPIs" .-> GLD
+    ALT -. "Refreshes Silver" .-> SLV
+
+    classDef source fill:#E8F3FF,stroke:#6090BC,color:#133A5D
+    classDef bronze fill:#FAEBDC,stroke:#AF7851,color:#5A3218
+    classDef silver fill:#EDF1F6,stroke:#768DA6,color:#243B55
+    classDef gold fill:#FFF2C2,stroke:#B98A25,color:#634700
+    classDef workflow fill:#EDE9FC,stroke:#8A77BD,color:#3B2B63
+    class ADLS source
+    class BRZ bronze
+    class SLV silver
+    class GLD gold
+    class MASTER,ALT workflow
 ```
 
 | Databricks job | Schedule | Task sequence |
