@@ -5,15 +5,19 @@
     {
       "task_key": "bronze",
       "notebook_task": {
-        "notebook_path": "/Workspace/<project-folder>/01_Walmart_Bronze_Ingestion",
+        "notebook_path": "/Workspace/<project-folder>/01_Bronze_Ingestion",
         "source": "WORKSPACE"
       }
     },
     {
       "task_key": "silver",
       "notebook_task": {
-        "notebook_path": "/Workspace/<project-folder>/02_Walmart_Silver_transformation",
-        "source": "WORKSPACE"
+        "notebook_path": "/Workspace/<project-folder>/02_Silver_Transformation",
+        "source": "WORKSPACE",
+        "base_parameters": {
+          "silver_checkpoint": "<persistent-silver-checkpoint-path>",
+          "fail_after_merge": "false"
+        }
       },
       "depends_on": [
         {
@@ -24,7 +28,7 @@
     {
       "task_key": "gold",
       "notebook_task": {
-        "notebook_path": "/Workspace/<project-folder>/03_Walmart_Gold_Transformation",
+        "notebook_path": "/Workspace/<project-folder>/03_Gold_KPI_Refresh",
         "source": "WORKSPACE"
       },
       "depends_on": [
