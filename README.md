@@ -1,26 +1,37 @@
-# Walmart Orders Pipeline on Azure Databricks
+# Retail Orders Pipeline on Azure Databricks
 
-Incremental order ingestion with ADLS Gen2, Auto Loader, PySpark, Delta Lake, and Databricks Jobs.
+Incremental retail order processing with ADLS Gen2, Auto Loader, PySpark, Delta Lake, and Databricks Jobs.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-  A["ADLS Gen2 order CSVs"] --> B["Bronze · Auto Loader and checkpoint"]
-  B --> C["Silver · Clean orders and MERGE by order_id"]
-  C --> D["Gold · Delivered-order KPIs"]
+    subgraph Orchestration["Orchestration · Azure Databricks Jobs"]
+        INC["Incremental Ingestion Job"]
+        MONTH["Monthly KPI Refresh Job"]
+    end
+    SRC["Source · Order CSV Files"] --> ADLS["Azure Data Lake Storage Gen2 · Raw Files"]
+    ADLS --> BRZ["Bronze · Auto Loader + Checkpoint"]
+    BRZ --> SLV["Silver · Validate, Transform & Delta MERGE"]
+    SLV --> GLD["Gold · Delivered Order KPIs"]
+    INC -.-> BRZ
+    INC -.-> SLV
+    MONTH -.-> BRZ
+    MONTH -.-> SLV
+    MONTH -.-> GLD
 ```
 
-## Job schedules
+| Databricks job | Schedule | Task sequence |
+| --- | --- | --- |
+| Incremental Ingestion Job | Every two days | Bronze → Silver |
+| Monthly KPI Refresh Job | 28th of each month at 09:00 IST | Bronze → Silver → Gold |
 
-| Schedule | Tasks |
-| --- | --- |
-| Every two days | Bronze → Silver |
-| Monthly on the 28th at 09:00 IST | Bronze → Silver → Gold |
+Auto Loader tracks processed files in a persistent checkpoint. Silver validates orders, calculates order amounts, and inserts new order IDs. Gold publishes the minimum, maximum, and total order amounts for delivered orders.
 
 ## Validation
 
-- **Bronze ingestion:** Verified that Auto Loader discovered successive CSV batches and appended new records using the same checkpoint.
-- **Silver merge:** Verified that the insert-only Delta MERGE added new order IDs without duplicating existing orders.
-- **Gold reconciliation:** Verified the saved minimum, maximum, and total order amounts after incremental ingestion. Delivered orders contributed to the KPIs.
-- **Job execution:** Verified Bronze ran before Silver and confirmed scheduled execution in Databricks.
+- Verified that Auto Loader discovered successive CSV batches using the same checkpoint.
+- Verified the insert-only Silver MERGE and reconciled the saved Gold KPIs.
+- Verified Bronze → Silver task order and scheduled execution in Databricks.
+
+See [SETUP.md](SETUP.md) to reproduce the project.
