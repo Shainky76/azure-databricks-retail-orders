@@ -15,7 +15,7 @@ flowchart TD
     BRZ --> SLV["Silver · Validate, Transform & Delta MERGE"]
     SLV --> GLD["Gold · Delivered Order KPIs"]
     INC -. "Starts ingestion" .-> BRZ
-    MONTH -. "Starts ingestion" .-> BRZ
+    MONTH -. "Refreshes KPIs" .-> GLD
 ```
 
 | Databricks job | Schedule | Task sequence |
@@ -23,7 +23,7 @@ flowchart TD
 | Incremental Ingestion Job | Every two days | Bronze → Silver |
 | Monthly KPI Refresh Job | 28th of each month at 09:00 IST | Bronze → Silver → Gold |
 
-Solid arrows show data flow. The schedule table shows the order in which each job runs its tasks.
+Solid arrows show data flow. Dotted arrows highlight each job’s purpose. The schedule table shows the full task order.
 
 Auto Loader tracks processed files in a persistent checkpoint. Silver validates orders, calculates order amounts, and inserts new order IDs. Gold publishes the minimum, maximum, and total order amounts for delivered orders.
 
