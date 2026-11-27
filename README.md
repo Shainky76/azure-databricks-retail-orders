@@ -13,8 +13,8 @@ flowchart TD
     GLD("Gold<br/>Delivered-order KPIs")
     ALT("Alternate-Day Workflow")
 
-    MASTER ~~~ ADLS
-    ADLS --> BRZ --> SLV --> GLD
+    MASTER ~~~~~ ADLS
+    ADLS ---> BRZ ---> SLV ---> GLD
     MASTER -. "Refreshes Gold KPIs" .-> GLD
     ALT -. "Refreshes Silver" .-> SLV
 
@@ -44,5 +44,10 @@ Auto Loader tracks processed files in a persistent checkpoint. Silver validates 
 - Verified that Auto Loader discovered successive CSV batches using the same checkpoint.
 - Verified the insert-only Silver MERGE and reconciled the saved Gold KPIs.
 - Verified Bronze → Silver task order and scheduled execution in Databricks.
+
+## SQL queries
+
+- [Silver MERGE and data-quality checks](silver_transformations.sql)
+- [Gold KPI calculation and verification](gold_kpis.sql)
 
 See [SETUP.md](SETUP.md) to reproduce the project.
